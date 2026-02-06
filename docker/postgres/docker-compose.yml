@@ -1,0 +1,26 @@
+
+services:
+    postgres:
+        image: postgres:16
+        container_name: postgres_container
+        environment:
+            POSTGRES_USER: postgresuser
+            POSTGRES_PASSWORD: isteasy
+            POSTGRES_DB: postgresdb
+        ports:
+            - "5432:5432"
+        volumes:
+            - postgres_data:/var/lib/postgresql/data
+    
+    adminer:
+        image: adminer
+        container_name: adminer_container
+        restart: unless-stopped
+        ports:
+            - "8080:8080"
+        environment:
+            ADMINER_DEFAULT_SERVER: postgres
+
+volumes:
+    postgres_data:
+        name: postgres_data

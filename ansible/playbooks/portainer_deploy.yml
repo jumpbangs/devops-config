@@ -1,0 +1,42 @@
+---
+# Ansible playbook to deploy Portainer on Docker Swarm manager node
+- name: Deploy Portainer on Docker Swarm
+  hosts: docker_swarm_managers
+  become: true
+  tasks:
+    - name: Create Portainer data volume
+      docker_volume:
+        name: portainer_data
+        state: present
+
+    - name: Copy Portainer docker-compose file
+      copy:
+        dest: /tmp/portainer-compose.yml
+        content: |
+          version: '3.3'
+          services:
+            portainer:
+              image: portainer/portainer-ce:latest
+              ports:
+                - "9000:9000"
+                - "9443:9443"
+              volumes:
+                - /var/run/docker.sock:/var/run/docker.sock
+                - portainer_data:/data
+              deploy:
+                mode: replicated
+                replicas: 1
+                placement:
+                  constraints:
+                    - node.role == manager
+          volumes:
+            portainer_data:
+
+    - name: Deploy Portainer stack using docker_compose_v2
+      community.docker.docker_compose_v2:
+        project_src: /tmp
+        files:
+          - portainer-compose.yml
+        state: present
+      environment:
+        DOCKER_HOST: unix:///var/run/docker.sock

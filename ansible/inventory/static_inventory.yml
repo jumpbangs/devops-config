@@ -1,0 +1,33 @@
+# ==============================
+# Docker Swarm – Production
+# ==============================
+ 
+docker_swarm:
+  vars:
+    ansible_python_interpreter: /usr/bin/python3
+ 
+  children:
+    docker_swarm_managers:
+    docker_swarm_workers:
+
+# Docker Swarm Testing Nodes
+docker_swarm_managers:
+  hosts:
+    DockSwmMgr1:
+      ansible_host: 192.168.0.1
+      ansible_user: user
+    DockSwmMgr2:
+      ansible_host: 192.168.0.2
+      ansible_user: user
+    DockSwmMgr3:
+      ansible_host: 192.168.0.3
+      ansible_user: user
+ 
+docker_swarm_workers:
+  hosts:
+    DockSwmWork1:
+      ansible_host: 192.168.0.4
+      ansible_user: user
+    DockSwmWork2:
+       ansible_host: 192.168.0.5
+       ansible_user: user

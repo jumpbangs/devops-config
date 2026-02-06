@@ -1,0 +1,141 @@
+# ---
+- name: Ensure Docker Swarm ports are allowed in UFW
+  hosts: all
+  become: true
+  tasks:
+    - name: Check if UFW is active
+      command: ufw status
+      register: ufw_status
+      changed_when: false
+      failed_when: false
+
+    - name: Allow Docker Swarm port 2377 if UFW is active
+      ufw:
+        rule: allow
+        port: "{{ item.port }}"
+        proto: "{{ item.proto }}"
+      loop:
+        - { port: 2377, proto: tcp }   # Swarm cluster management communications
+        - { port: 7946, proto: tcp }   # Container network discovery (TCP)
+        - { port: 7946, proto: udp }   # Container network discovery (UDP)
+        - { port: 4789, proto: udp }   # Overlay network traffic
+      when: "'Status: active' in ufw_status.stdout"
+
+- name: Initialize Docker Swarm on first manager
+  hosts: docker_swarm_managers[0]
+  become: true
+  tasks:
+    - name: Initialize Docker Swarm
+      community.docker.docker_swarm:
+        state: present
+        advertise_addr: "{{ ansible_facts['default_ipv4']['address'] }}"
+      register: swarm_init
+
+    - name: Get manager join token
+      command: docker swarm join-token manager -q
+      register: manager_token
+      changed_when: false
+
+    - name: Get worker join token
+      command: docker swarm join-token worker -q
+      register: worker_token
+      changed_when: false
+
+    - name: Store swarm tokens
+      set_fact:
+        swarm_manager_token: "{{ manager_token.stdout }}"
+        swarm_worker_token: "{{ worker_token.stdout }}"
+
+# Docker Swarm - Join other managers
+- name: Join additional managers to the swarm
+  hosts: docker_swarm_managers[1:]
+  become: true
+  vars:
+    leader_host: "{{ groups['docker_swarm_managers'][0] }}"
+    leader_ip: "{{ hostvars[leader_host].ansible_facts['default_ipv4']['address'] }}"
+    manager_token: "{{ hostvars[leader_host].swarm_manager_token }}"
+  tasks:
+    - name: Check Docker Swarm status
+      command: docker info --format '{{ "{{.Swarm.LocalNodeState}}" }}'
+      register: swarm_status
+      changed_when: false
+
+    - name: Leave any broken swarm
+      command: docker swarm leave --force
+      when: swarm_state.stdout is defined and swarm_state.stdout | trim != 'inactive'
+      changed_when: false
+      ignore_errors: true
+
+    - name: Join swarm as manager
+      community.docker.docker_swarm:
+        state: join
+        join_token: "{{ manager_token }}"
+        remote_addrs:
+          - "{{ leader_ip }}"
+        timeout: 300
+      register: join_result
+      failed_when: join_result is failed and 'This node is already part of a swarm' not in join_result.msg
+      until: join_result is succeeded
+      retries: 5
+      delay: 10
+
+    - name: Wait for node to join swarm
+      command: docker info --format '{{ "{{.Swarm.LocalNodeState}}" }}'
+      register: swarm_check
+      retries: 20
+      delay: 15
+      until: swarm_check.stdout | trim == "active"
+      changed_when: false
+    
+    - name: Verify node joined swarm
+      command: docker info --format '{{ "{{.Swarm.LocalNodeState}}" }}'
+      register: swarm_check
+      changed_when: false
+      failed_when: swarm_check.stdout | trim != 'active'
+
+# Docker Swarm - Join workers
+- name: Join workers to the swarm
+  hosts: docker_swarm_workers
+  become: true
+  vars:
+    leader_host: "{{ groups['docker_swarm_managers'][0] }}"
+    leader_ip: "{{ hostvars[leader_host].ansible_facts['default_ipv4']['address'] }}"
+    worker_token: "{{ hostvars[leader_host].swarm_worker_token }}"
+  tasks:
+    - name: Check Docker Swarm status
+      command: docker info --format '{{ "{{.Swarm.LocalNodeState}}" }}'
+      register: swarm_status
+      changed_when: false
+
+    - name: Leave any broken swarm
+      command: docker swarm leave --force
+      when: swarm_state.stdout is defined and swarm_state.stdout | trim != 'inactive'
+      changed_when: false
+      ignore_errors: true
+
+    - name: Join swarm as worker
+      community.docker.docker_swarm:
+        state: join
+        join_token: "{{ worker_token }}"
+        remote_addrs:
+          - "{{ leader_ip }}"
+        timeout: 300
+      register: join_result
+      failed_when: join_result is failed and 'This node is already part of a swarm' not in join_result.msg
+      until: join_result is succeeded
+      retries: 5
+      delay: 10
+
+    - name: Wait for node to join swarm
+      command: docker info --format '{{ "{{.Swarm.LocalNodeState}}" }}'
+      register: swarm_check
+      retries: 20
+      delay: 15
+      until: swarm_check.stdout | trim == "active"
+      changed_when: false
+    
+    - name: Verify node joined swarm
+      command: docker info --format '{{ "{{.Swarm.LocalNodeState}}" }}'
+      register: swarm_check
+      changed_when: false
+      failed_when: swarm_check.stdout | trim != 'active'

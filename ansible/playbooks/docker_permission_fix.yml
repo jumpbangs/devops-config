@@ -1,0 +1,32 @@
+# Ansible playbook to fix Docker API permission denied errors
+# Ensures all relevant users are added to the docker group and permissions are refreshed
+
+- name: Fix Docker API permission denied for all users
+  hosts: all
+  become: true
+  vars:
+    docker_users:
+      - "{{ ansible_user }}"
+      # Add more users here if needed
+  tasks:
+    - name: Ensure docker group exists
+      group:
+        name: docker
+        state: present
+
+    - name: Add users to docker group
+      user:
+        name: "{{ item }}"
+        groups: docker
+        append: yes
+      loop: "{{ docker_users }}"
+
+    - name: Restart Docker service (if required)
+      service:
+        name: docker
+        state: restarted
+      when: ansible_service_mgr in ['systemd', 'service']
+
+    - name: Advise user to re-login for group changes to take effect
+      debug:
+        msg: "User(s) {{ docker_users }} added to 'docker' group. Please log out and log back in for changes to take effect."
